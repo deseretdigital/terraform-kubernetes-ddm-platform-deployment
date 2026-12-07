@@ -102,6 +102,19 @@ variable "readiness_probe" {
   }
 }
 
+variable "startup_probe" {
+  description = "Optional startup probe for slow-starting containers. Liveness and readiness probes do not run until it succeeds, so startup time can be generous without delaying later health checks. Max startup time is roughly failure_threshold * period_seconds. Null (default) disables it."
+  type = object({
+    path                  = optional(string)
+    port                  = optional(number)
+    initial_delay_seconds = optional(number)
+    period_seconds        = optional(number)
+    timeout_seconds       = optional(number)
+    failure_threshold     = optional(number)
+  })
+  default = null
+}
+
 
 
 variable "resources" {

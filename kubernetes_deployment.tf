@@ -27,6 +27,22 @@ locals {
   }
   # Merge Local values with user provided values
   readiness_probe = merge(local.readiness_probe_defaults, var.readiness_probe)
+
+  # Startup probe is opt-in (var.startup_probe = null disables it). Omitted
+  # optional attributes arrive as null, so filter them out before merging so
+  # they don't overwrite the defaults.
+  startup_probe_defaults = {
+    path                  = "/livez"
+    port                  = var.container_port
+    initial_delay_seconds = 0
+    period_seconds        = 10
+    timeout_seconds       = 2
+    failure_threshold     = 30 # ~5 minutes at a 10s period
+  }
+  startup_probe = var.startup_probe == null ? null : merge(
+    local.startup_probe_defaults,
+    { for k, v in var.startup_probe : k => v if v != null }
+  )
 }
 
 
@@ -154,6 +170,25 @@ resource "kubernetes_deployment" "platform_deployment" {
           # Health Checks probes for the container. Currently limited to http 
           # health checks only and expects the port to be the same as the 
           # container port. This is intentional to simplify the configuration.
+          # Optional startup probe. When set, Kubernetes holds off the liveness
+          # and readiness probes until it succeeds, giving slow-starting
+          # services time to boot without delaying later health checks.
+          dynamic "startup_probe" {
+            for_each = local.startup_probe == null ? [] : [local.startup_probe]
+            content {
+              http_get {
+                path = startup_probe.value.path
+                port = startup_probe.value.port
+              }
+
+              initial_delay_seconds = startup_probe.value.initial_delay_seconds
+              period_seconds        = startup_probe.value.period_seconds
+              timeout_seconds       = startup_probe.value.timeout_seconds
+              failure_threshold     = startup_probe.value.failure_threshold
+              success_threshold     = 1 # Kubernetes requires 1 for startup probes
+            }
+          }
+
           liveness_probe {
             http_get {
               path = local.liveness_probe.path
